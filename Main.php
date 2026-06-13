@@ -5,13 +5,26 @@ class Utilisateur {
     public function getEmail(): string { return $this->email; }
 }
 
+interface IMethodePaiement {
+    public function calculerFrais(float $montant): float;
+}
+
+class PaiementCarte implements IMethodePaiement {
+    public function calculerFrais(float $montant): float { return $montant * 0.015; }
+}
+
+class PaiementVirement implements IMethodePaiement {
+    public function calculerFrais(float $montant): float { return 0; }
+}
+
+class PaiementCrypto implements IMethodePaiement {
+    public function calculerFrais(float $montant): float { return $montant * 0.02; }
+}
+
 class Portefeuille {
     private float $solde = 0;
-    
     public function getSolde(): float { return $this->solde; }
-    
     public function ajouter(float $montant): void { $this->solde += $montant; }
-    
     public function retirer(float $montant): void {
         if ($montant > $this->solde) throw new Exception("Solde insuffisant");
         $this->solde -= $montant;
@@ -35,18 +48,11 @@ class GestionnaireTransaction {
         private HistoriqueRepository $repo
     ) {}
 
-    public function effectuerDepot(Portefeuille $portefeuille, float $montant, Utilisateur $user, string $methode) {
-        $frais = $this->calculerFrais($montant, $methode);
+    public function effectuerDepot(Portefeuille $portefeuille, float $montant, Utilisateur $user, IMethodePaiement $methode) {
+        $frais = $methode->calculerFrais($montant); // Polymorphisme (Respect OCP)
         $portefeuille->ajouter($montant - $frais);
         $this->repo->sauvegarder($user, $montant);
         $this->notifService->envoyerSms($user, "Dépôt validé");
-    }
-    
-    private function calculerFrais(float $montant, string $methode): float {
-        // La gestion des frais est "en dur" (Violation OCP)
-        if ($methode === 'CARTE') return $montant * 0.015;
-        if ($methode === 'CRYPTO') return $montant * 0.02;
-        return 0; 
     }
 }
 
@@ -58,20 +64,20 @@ $notifService = new ServiceNotification();
 $gestionnaire = new GestionnaireTransaction($notifService, $repo);
 
 while (true) {
-    echo "\n=== MENU WALLET (SRP) ===\n";
-    echo "Solde du Portefeuille: " . $portefeuille->getSolde() . " €\n";
-    echo "1. Déposer\n2. Quitter\nChoix : ";
+    echo "\n=== MENU WALLET (OCP) ===\n";
+    echo "Solde: " . $portefeuille->getSolde() . " €\n";
+    echo "1. Dépôt par Carte (1.5% frais)\n2. Dépôt par Virement (0% frais)\n3. Quitter\nChoix : ";
     $choix = trim(fgets(STDIN));
     
-    if ($choix === '2') {
+    if ($choix === '3') {
         echo "Au revoir !\n";
         break;
     }
     
-    if ($choix === '1') {
-        echo "Montant du dépôt : ";
-        $montant = (float)trim(fgets(STDIN));
-        $gestionnaire->effectuerDepot($portefeuille, $montant, $user, "CARTE");
-        echo "=> Dépôt réussi !\n";
-    }
+    echo "Montant : ";
+    $montant = (float)trim(fgets(STDIN));
+    $methode = ($choix === '1') ? new PaiementCarte() : new PaiementVirement();
+    
+    $gestionnaire->effectuerDepot($portefeuille, $montant, $user, $methode);
+    echo "=> Dépôt réussi !\n";
 }
