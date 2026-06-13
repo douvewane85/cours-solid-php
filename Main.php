@@ -5,6 +5,26 @@ class Utilisateur {
     public function getEmail(): string { return $this->email; }
 }
 
+abstract class PortefeuilleAbstrait {
+    protected float $solde = 0;
+    public function getSolde(): float { return $this->solde; }
+    public function ajouter(float $montant): void { $this->solde += $montant; }
+}
+
+class PortefeuilleFiat extends PortefeuilleAbstrait {
+    public function retirerAuxDistributeurs(float $montant): void {
+        if ($montant > $this->solde) throw new Exception("Solde insuffisant");
+        $this->solde -= $montant;
+    }
+}
+
+class PortefeuilleCrypto extends PortefeuilleAbstrait {
+    public function transfererSurBlockchain(string $adresse, float $montant): void {
+        if ($montant > $this->solde) throw new Exception("Solde insuffisant");
+        $this->solde -= $montant;
+    }
+}
+
 interface IMethodePaiement {
     public function calculerFrais(float $montant): float;
 }
@@ -19,16 +39,6 @@ class PaiementVirement implements IMethodePaiement {
 
 class PaiementCrypto implements IMethodePaiement {
     public function calculerFrais(float $montant): float { return $montant * 0.02; }
-}
-
-class Portefeuille {
-    private float $solde = 0;
-    public function getSolde(): float { return $this->solde; }
-    public function ajouter(float $montant): void { $this->solde += $montant; }
-    public function retirer(float $montant): void {
-        if ($montant > $this->solde) throw new Exception("Solde insuffisant");
-        $this->solde -= $montant;
-    }
 }
 
 class HistoriqueRepository {
@@ -48,8 +58,8 @@ class GestionnaireTransaction {
         private HistoriqueRepository $repo
     ) {}
 
-    public function effectuerDepot(Portefeuille $portefeuille, float $montant, Utilisateur $user, IMethodePaiement $methode) {
-        $frais = $methode->calculerFrais($montant); // Polymorphisme (Respect OCP)
+    public function effectuerDepot(PortefeuilleAbstrait $portefeuille, float $montant, Utilisateur $user, IMethodePaiement $methode) {
+        $frais = $methode->calculerFrais($montant);
         $portefeuille->ajouter($montant - $frais);
         $this->repo->sauvegarder($user, $montant);
         $this->notifService->envoyerSms($user, "Dépôt validé");
@@ -58,15 +68,17 @@ class GestionnaireTransaction {
 
 // --- Main ---
 $user = new Utilisateur("Alice", "alice@email.com", "0600000000");
-$portefeuille = new Portefeuille();
+$walletFiat = new PortefeuilleFiat();
+$walletCrypto = new PortefeuilleCrypto();
 $repo = new HistoriqueRepository();
 $notifService = new ServiceNotification();
 $gestionnaire = new GestionnaireTransaction($notifService, $repo);
 
 while (true) {
-    echo "\n=== MENU WALLET (OCP) ===\n";
-    echo "Solde: " . $portefeuille->getSolde() . " €\n";
-    echo "1. Dépôt par Carte (1.5% frais)\n2. Dépôt par Virement (0% frais)\n3. Quitter\nChoix : ";
+    echo "\n=== MENU WALLET (LSP) ===\n";
+    echo "1. Déposer sur Wallet Fiat (Carte)\n";
+    echo "2. Déposer sur Wallet Crypto (Crypto)\n";
+    echo "3. Quitter\nChoix : ";
     $choix = trim(fgets(STDIN));
     
     if ($choix === '3') {
@@ -74,10 +86,13 @@ while (true) {
         break;
     }
     
-    echo "Montant : ";
-    $montant = (float)trim(fgets(STDIN));
-    $methode = ($choix === '1') ? new PaiementCarte() : new PaiementVirement();
-    
-    $gestionnaire->effectuerDepot($portefeuille, $montant, $user, $methode);
-    echo "=> Dépôt réussi !\n";
+    if ($choix === '1') {
+        $gestionnaire->effectuerDepot($walletFiat, 100, $user, new PaiementCarte());
+        $walletFiat->retirerAuxDistributeurs(50);
+        echo "=> Opérations Fiat réussies. Solde: " . $walletFiat->getSolde() . " €\n";
+    } elseif ($choix === '2') {
+        $gestionnaire->effectuerDepot($walletCrypto, 100, $user, new PaiementCrypto());
+        $walletCrypto->transfererSurBlockchain("0xABC123...", 30);
+        echo "=> Opérations Crypto réussies. Solde: " . $walletCrypto->getSolde() . " BTC\n";
+    }
 }
