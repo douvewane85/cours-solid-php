@@ -5,20 +5,31 @@ class Utilisateur {
     public function getEmail(): string { return $this->email; }
 }
 
-abstract class PortefeuilleAbstrait {
-    protected float $solde = 0;
-    public function getSolde(): float { return $this->solde; }
-    public function ajouter(float $montant): void { $this->solde += $montant; }
+interface IPortefeuille {
+    public function getSolde(): float;
+    public function ajouter(float $montant): void;
 }
 
-class PortefeuilleFiat extends PortefeuilleAbstrait {
+interface IWeb3Compatible {
+    public function transfererSurBlockchain(string $adresse, float $montant): void;
+}
+
+class PortefeuilleFiat implements IPortefeuille {
+    private float $solde = 0;
+    public function getSolde(): float { return $this->solde; }
+    public function ajouter(float $montant): void { $this->solde += $montant; }
+    
     public function retirerAuxDistributeurs(float $montant): void {
         if ($montant > $this->solde) throw new Exception("Solde insuffisant");
         $this->solde -= $montant;
     }
 }
 
-class PortefeuilleCrypto extends PortefeuilleAbstrait {
+class PortefeuilleCrypto implements IPortefeuille, IWeb3Compatible {
+    private float $solde = 0;
+    public function getSolde(): float { return $this->solde; }
+    public function ajouter(float $montant): void { $this->solde += $montant; }
+    
     public function transfererSurBlockchain(string $adresse, float $montant): void {
         if ($montant > $this->solde) throw new Exception("Solde insuffisant");
         $this->solde -= $montant;
@@ -58,7 +69,7 @@ class GestionnaireTransaction {
         private HistoriqueRepository $repo
     ) {}
 
-    public function effectuerDepot(PortefeuilleAbstrait $portefeuille, float $montant, Utilisateur $user, IMethodePaiement $methode) {
+    public function effectuerDepot(IPortefeuille $portefeuille, float $montant, Utilisateur $user, IMethodePaiement $methode) {
         $frais = $methode->calculerFrais($montant);
         $portefeuille->ajouter($montant - $frais);
         $this->repo->sauvegarder($user, $montant);
@@ -75,7 +86,7 @@ $notifService = new ServiceNotification();
 $gestionnaire = new GestionnaireTransaction($notifService, $repo);
 
 while (true) {
-    echo "\n=== MENU WALLET (LSP) ===\n";
+    echo "\n=== MENU WALLET (ISP) ===\n";
     echo "1. Déposer sur Wallet Fiat (Carte)\n";
     echo "2. Déposer sur Wallet Crypto (Crypto)\n";
     echo "3. Quitter\nChoix : ";
